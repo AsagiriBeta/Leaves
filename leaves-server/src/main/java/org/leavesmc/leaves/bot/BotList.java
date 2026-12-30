@@ -140,7 +140,8 @@ public class BotList {
             return null;
         }
         try {
-            if (!storage.getSavedBotList().contains(lowerName)) {
+            Tag loadedEntry = storage.getSavedBotList().get(lowerName);
+            if (loadedEntry == null) {
                 return null;
             }
             String name = storage.getNameFromLower(lowerName);
@@ -177,7 +178,12 @@ public class BotList {
             }
 
             ServerLevel world = this.server.getLevel(resourcekey);
-            return this.placeNewBot(bot, world, bot.getLocation(), nbt);
+            if (world == null) {
+                return null;
+            }
+            ServerBot placed = this.placeNewBot(bot, world, bot.getLocation(), nbt);
+            storage.finishLoad(name, uuid, loadedEntry);
+            return placed;
         } catch (Exception e) {
             LOGGER.error("Failed to load bot {}", inputName, e);
             return null;
@@ -250,14 +256,14 @@ public class BotList {
 
         bot.disconnect();
 
-        this.resumeDataStorage.removeSavedData(bot.nameAndId().name());
         if (event.shouldSave()) {
             if (resume) {
                 this.resumeDataStorage.save(bot);
-            } else {
-                this.manualSaveDataStorage.save(bot);
+            } else if (this.manualSaveDataStorage.trySave(bot, true)) {
+                this.resumeDataStorage.removeSavedData(bot.nameAndId().name());
             }
         } else {
+            this.resumeDataStorage.removeSavedData(bot.nameAndId().name());
             bot.dropExperience();
             bot.dropAll(true);
             botsNameByWorldUuid.getOrDefault(bot.level().uuid.toString(), new HashSet<>()).remove(bot.getBukkitEntity().getName());
