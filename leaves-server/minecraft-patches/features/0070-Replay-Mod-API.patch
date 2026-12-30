@@ -306,7 +306,7 @@ index 21fb4dc6b179b1c4f893de7103bcffc69f3a218f..6175205c2fb0e1f701e1a7d058851aae
                  }
                  // Leaves end - skip
 diff --git a/net/minecraft/server/players/PlayerList.java b/net/minecraft/server/players/PlayerList.java
-index e1b6165188ae62064f25114666cceb67b5c95ce3..b2b57824894ffdee994b0360edb71d6269b53484 100644
+index e1b6165188ae62064f25114666cceb67b5c95ce3..3f63d5a2f17971ac10ee37a38c6e6e62771c5ebf 100644
 --- a/net/minecraft/server/players/PlayerList.java
 +++ b/net/minecraft/server/players/PlayerList.java
 @@ -129,6 +129,7 @@ public abstract class PlayerList {
@@ -543,3 +543,12 @@ index e1b6165188ae62064f25114666cceb67b5c95ce3..b2b57824894ffdee994b0360edb71d62
          final io.papermc.paper.event.player.PlayerServerFullCheckEvent fullCheckEvent = new io.papermc.paper.event.player.PlayerServerFullCheckEvent(
              new com.destroystokyo.paper.profile.CraftPlayerProfile(nameAndId),
              io.papermc.paper.adventure.PaperAdventure.asAdventure(currentResult.message),
+@@ -1007,7 +1170,7 @@ public abstract class PlayerList {
+         // Paper start - Incremental chunk and player saving
+             int numSaved = 0;
+             final long now = MinecraftServer.currentTick;
+-            for (final ServerPlayer player : this.players) {
++            for (final ServerPlayer player : this.realPlayers) { // Leaves - only real players
+             if (interval == -1 || now - player.lastSave >= interval) {
+                 this.save(player);
+                 if (interval != -1 && ++numSaved >= io.papermc.paper.configuration.GlobalConfiguration.get().playerAutoSave.maxPerTick()) {

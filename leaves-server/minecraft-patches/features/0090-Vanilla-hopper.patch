@@ -5,16 +5,36 @@ Subject: [PATCH] Vanilla hopper
 
 
 diff --git a/net/minecraft/world/level/block/entity/HopperBlockEntity.java b/net/minecraft/world/level/block/entity/HopperBlockEntity.java
-index a79a19b050f7a78cd0fe6954296432acd5ace854..c8fab5a630c9b981dd190df7d77830d43af9a6f5 100644
+index a79a19b050f7a78cd0fe6954296432acd5ace854..4401a49a9041ac2d456c2a9bd1df470e938a29eb 100644
 --- a/net/minecraft/world/level/block/entity/HopperBlockEntity.java
 +++ b/net/minecraft/world/level/block/entity/HopperBlockEntity.java
-@@ -298,36 +298,58 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+@@ -298,36 +298,72 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
          ItemStack movedItem = origItemStack;
          final int originalItemCount = origItemStack.getCount();
          final int movedItemCount = Math.min(level.spigotConfig.hopperAmount, originalItemCount);
 -        container.setChanged(); // original logic always marks source inv as changed even if no move happens.
 -        movedItem.setCount(movedItemCount);
--
++        // Leaves start - fix vanilla
++        if (org.leavesmc.leaves.LeavesConfig.fix.vanillaHopper) {
++            movedItem.setCount(movedItemCount);
++            if (!skipPullModeEventFire) {
++                movedItem = callPullMoveEvent(hopper, container, movedItem);
++                if (movedItem == null) { // cancelled
++                    origItemStack.setCount(originalItemCount);
++                    // Drastically improve performance by returning true.
++                    // No plugin could have relied on the behavior of false as the other call
++                    // site for IMIE did not exhibit the same behavior
++                    return true;
++                }
++            }
++            final boolean removeOriginalItem = movedItem == origItemStack;
++            if (removeOriginalItem) {
++                movedItem = container.removeItem(i, movedItemCount);
++                if (movedItem == origItemStack) {
++                    movedItem = movedItem.copy(true); // copy if reference equal
++                }
++            }
+ 
 -        if (!skipPullModeEventFire) {
 -            movedItem = callPullMoveEvent(hopper, container, movedItem);
 -            if (movedItem == null) { // cancelled
@@ -22,37 +42,30 @@ index a79a19b050f7a78cd0fe6954296432acd5ace854..c8fab5a630c9b981dd190df7d77830d4
 -                // Drastically improve performance by returning true.
 -                // No plugin could have relied on the behavior of false as the other call
 -                // site for IMIE did not exhibit the same behavior
-+        // Leaves start - fix vanilla
-+        // Drastically improve performance by returning true.
-+        // No plugin could have relied on the behavior of false as the other call
-+        // site for IMIE did not exhibit the same behavior
-+        if (org.leavesmc.leaves.LeavesConfig.fix.vanillaHopper && movedItem.getCount() <= movedItemCount) {
-+            if (!skipPullModeEventFire) {
-+                movedItem = callPullMoveEvent(hopper, container, movedItem);
-+                if (movedItem == null) { // cancelled
-+                    origItemStack.setCount(originalItemCount);
-+                    return true;
-+                }
-+            }
-+            movedItem = origItemStack.copy();
-+            final ItemStack remainingItem = addItem(container, hopper, container.removeItem(i, movedItemCount), null);
-+            if (remainingItem.isEmpty()) {
++            final int itemCountToMove = movedItem.getCount();
++            final ItemStack remainingItem = addItem(container, hopper, movedItem, null);
++
++            final int remainingItemCount = remainingItem.getCount();
++            if (remainingItemCount != itemCountToMove) {
++                origItemStack.setCount(removeOriginalItem ? originalItemCount - movedItemCount + remainingItemCount : originalItemCount);
++                container.setItem(i, origItemStack);
 +                container.setChanged();
                  return true;
              }
 -        }
-+            container.setItem(i, movedItem);
-+        } else {
-+            container.setChanged(); // original logic always marks source inv as changed even if no move happens.
-+            movedItem.setCount(movedItemCount);
- 
+-
 -        final ItemStack remainingItem = addItem(container, hopper, movedItem, null);
 -        final int remainingItemCount = remainingItem.getCount();
 -        if (remainingItemCount != movedItemCount) {
 -            origItemStack = origItemStack.copy(true);
--            origItemStack.setCount(originalItemCount);
+             origItemStack.setCount(originalItemCount);
 -            if (!origItemStack.isEmpty()) {
 -                origItemStack.setCount(originalItemCount - movedItemCount + remainingItemCount);
++            container.setItem(i, origItemStack);
++        } else {
++            container.setChanged(); // original logic always marks source inv as changed even if no move happens.
++            movedItem.setCount(movedItemCount);
++
 +            if (!skipPullModeEventFire) {
 +                movedItem = callPullMoveEvent(hopper, container, movedItem);
 +                if (movedItem == null) { // cancelled

@@ -1417,7 +1417,7 @@ index 6109d8da984b398bb1eb6cd6ab9a55f0511a615c..74d5e40485514e2bfd97339f33c959cf
 +    // Leaves end - Lithium Sleeping Block Entity
  }
 diff --git a/net/minecraft/world/level/block/entity/HopperBlockEntity.java b/net/minecraft/world/level/block/entity/HopperBlockEntity.java
-index ab0fe4e0c7a9981bf809dae4210cf2c70fdab371..bc5893c450870e42dfb76967ddf85d1a5f7819e2 100644
+index e8537d45a2e21c3ec273fdb796182968846148d1..dd5b23779ae74830b8d7e0710417f632e116d248 100644
 --- a/net/minecraft/world/level/block/entity/HopperBlockEntity.java
 +++ b/net/minecraft/world/level/block/entity/HopperBlockEntity.java
 @@ -27,8 +27,29 @@ import net.minecraft.world.level.storage.ValueInput;
@@ -1483,7 +1483,7 @@ index ab0fe4e0c7a9981bf809dae4210cf2c70fdab371..bc5893c450870e42dfb76967ddf85d1a
                  return true;
              }
          }
-@@ -434,6 +465,7 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+@@ -448,6 +479,7 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
      private static void applyCooldown(final Hopper hopper) {
          if (hopper instanceof HopperBlockEntity blockEntity && blockEntity.getLevel() != null) {
              blockEntity.setCooldown(blockEntity.getLevel().spigotConfig.hopperTransfer);
@@ -1491,7 +1491,7 @@ index ab0fe4e0c7a9981bf809dae4210cf2c70fdab371..bc5893c450870e42dfb76967ddf85d1a
          }
      }
  
-@@ -484,12 +516,20 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+@@ -498,12 +530,20 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
              }
          }
          // Leaves end - hopper counter
@@ -1513,7 +1513,7 @@ index ab0fe4e0c7a9981bf809dae4210cf2c70fdab371..bc5893c450870e42dfb76967ddf85d1a
          if (isFullContainer(container, direction)) {
              return false;
          }
-@@ -564,10 +604,18 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+@@ -578,10 +618,18 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
      public static boolean suckInItems(final Level level, final Hopper hopper) {
          BlockPos blockPos = BlockPos.containing(hopper.getLevelX(), hopper.getLevelY() + 1.0, hopper.getLevelZ());
          BlockState blockState = level.getBlockState(blockPos);
@@ -1533,7 +1533,7 @@ index ab0fe4e0c7a9981bf809dae4210cf2c70fdab371..bc5893c450870e42dfb76967ddf85d1a
  
              for (int slot : getSlots(container, direction)) {
                  if (tryTakeInItemFromSlot(hopper, container, slot, direction, level)) { // Spigot
-@@ -581,7 +629,7 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+@@ -595,7 +643,7 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
                  && (!org.leavesmc.leaves.LeavesConfig.modify.oldMC.oldHopperSuckInBehavior && blockState.isCollisionShapeFullBlock(level, blockPos))
                  && !blockState.is(BlockTags.DOES_NOT_BLOCK_HOPPERS); // Leaves - oldHopperSuckInBehavior
              if (!isBlocked) {
@@ -1542,7 +1542,7 @@ index ab0fe4e0c7a9981bf809dae4210cf2c70fdab371..bc5893c450870e42dfb76967ddf85d1a
                      if (addItem(hopper, entity)) {
                          return true;
                      }
-@@ -704,7 +752,7 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+@@ -718,7 +766,7 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
  
      // CraftBukkit start
      private static @Nullable Container runHopperInventorySearchEvent(
@@ -1551,7 +1551,7 @@ index ab0fe4e0c7a9981bf809dae4210cf2c70fdab371..bc5893c450870e42dfb76967ddf85d1a
          org.bukkit.craftbukkit.block.CraftBlock hopper,
          org.bukkit.craftbukkit.block.CraftBlock searchLocation,
          org.bukkit.event.inventory.HopperInventorySearchEvent.ContainerType containerType
-@@ -830,6 +878,19 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+@@ -844,6 +892,19 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
      }
  
      public void setCooldown(final int time) {
@@ -1571,7 +1571,7 @@ index ab0fe4e0c7a9981bf809dae4210cf2c70fdab371..bc5893c450870e42dfb76967ddf85d1a
          this.cooldownTime = time;
      }
  
-@@ -849,6 +910,7 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+@@ -863,6 +924,7 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
      @Override
      protected void setItems(final NonNullList<ItemStack> items) {
          this.items = items;
@@ -1579,7 +1579,7 @@ index ab0fe4e0c7a9981bf809dae4210cf2c70fdab371..bc5893c450870e42dfb76967ddf85d1a
      }
  
      public static void entityInside(final Level level, final BlockPos pos, final BlockState blockState, final Entity entity, final HopperBlockEntity hopper) {
-@@ -863,4 +925,757 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+@@ -877,4 +939,757 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
      protected AbstractContainerMenu createMenu(final int containerId, final Inventory inventory) {
          return new HopperMenu(containerId, inventory, this);
      }
