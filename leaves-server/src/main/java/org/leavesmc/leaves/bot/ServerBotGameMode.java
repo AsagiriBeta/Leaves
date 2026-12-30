@@ -55,6 +55,10 @@ public class ServerBotGameMode extends ServerPlayerGameMode {
     @Override
     public boolean destroyBlock(@NotNull BlockPos pos) {
         BlockState blockState = this.level.getBlockState(pos);
+        // Use Paper's cancellable break and drop events for managed servers (including CoreProtect).
+        if (BotList.INSTANCE.policy.enabled() && !(blockState.getBlock() instanceof GameMasterBlock)) {
+            return super.destroyBlock(pos);
+        }
         if (!this.player.getMainHandItem().canDestroyBlock(blockState, this.level, pos, this.player)) {
             return false;
         } else {

@@ -16,6 +16,14 @@ import java.util.concurrent.CompletableFuture;
 
 public class BotArgumentType implements CustomArgumentType.Converted<@NotNull ServerBot, @NotNull String> {
 
+    public static ServerBot checked(org.leavesmc.leaves.command.CommandContext context, boolean action) throws CommandSyntaxException {
+        ServerBot bot = context.getArgument("bot", ServerBot.class);
+        if (!BotList.INSTANCE.policy.access(context.getSender(), bot, action)) {
+            throw new com.mojang.brigadier.exceptions.SimpleCommandExceptionType(Component.literal("你没有操作该假人的权限。")).create();
+        }
+        return bot;
+    }
+
     private BotArgumentType() {
     }
 

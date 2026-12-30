@@ -1,5 +1,6 @@
 package org.leavesmc.leaves.command.bot.subcommands;
 
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import org.jetbrains.annotations.NotNull;
 import org.leavesmc.leaves.LeavesConfig;
@@ -35,8 +36,8 @@ public class ActionCommand extends BotSubcommand {
             );
         }
 
-        public static @NotNull ServerBot getBot(@NotNull CommandContext context) {
-            return context.getArgument(BotArgument.class);
+        public static @NotNull ServerBot getBot(@NotNull CommandContext context) throws CommandSyntaxException {
+            return BotArgumentType.checked(context, true);
         }
     }
 }

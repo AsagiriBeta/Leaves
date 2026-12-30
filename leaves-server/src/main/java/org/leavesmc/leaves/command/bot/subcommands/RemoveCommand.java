@@ -48,8 +48,8 @@ public class RemoveCommand extends BotSubcommand {
         }
 
         @Override
-        protected boolean execute(@NotNull CommandContext context) {
-            ServerBot bot = context.getArgument(BotArgument.class);
+        protected boolean execute(@NotNull CommandContext context) throws CommandSyntaxException {
+            ServerBot bot = BotArgumentType.checked(context, false);
             return removeBot(bot, context.getSender());
         }
     }
@@ -64,7 +64,7 @@ public class RemoveCommand extends BotSubcommand {
         protected boolean execute(@NotNull CommandContext context) throws CommandSyntaxException {
             String removeTimeStr = context.getArgument("remove_time", String.class);
             int removeTimeSeconds = parseRemoveTime(removeTimeStr);
-            ServerBot bot = context.getArgument(BotArgument.class);
+            ServerBot bot = BotArgumentType.checked(context, false);
             CommandSender sender = context.getSender();
 
             boolean isReschedule = bot.removeTaskId != -1;

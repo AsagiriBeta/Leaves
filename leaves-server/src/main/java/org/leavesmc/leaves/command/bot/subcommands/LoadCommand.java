@@ -48,6 +48,7 @@ public class LoadCommand extends BotSubcommand {
             String botName = context.getArgument(BotNameArgument.class);
             BotList botList = BotList.INSTANCE;
             CommandSender sender = context.getSender();
+            if (botList.policy.enabled()) return botList.policy.command(sender, "load", botName, false) == 1;
             if (!botList.getManualSavedBotList().contains(botName.toLowerCase(Locale.ROOT))) {
                 throw CommandSyntaxException.BUILT_IN_EXCEPTIONS.dispatcherUnknownArgument().create();
             }

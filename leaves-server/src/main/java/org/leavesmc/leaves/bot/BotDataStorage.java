@@ -97,6 +97,15 @@ public class BotDataStorage {
         this.saveBotList();
     }
 
+    boolean retire(String key) {
+        Tag old = savedBotList.get(key);
+        if (old == null) return true;
+        savedBotList.remove(key);
+        if (saveBotList()) return true;
+        savedBotList.put(key, old);
+        return false;
+    }
+
     void finishLoad(String name, UUID uuid, Tag loadedEntry) {
         // A join listener can save the bot again during placement.
         if (this.savedBotList.get(name.toLowerCase(Locale.ROOT)) != loadedEntry) {
@@ -125,7 +134,7 @@ public class BotDataStorage {
         return Optional.empty();
     }
 
-    private static void writeSnapshot(CompoundTag data, Path target) throws IOException {
+    static void writeSnapshot(CompoundTag data, Path target) throws IOException {
         Path temporary = Files.createTempFile(target.getParent(), target.getFileName().toString(), ".tmp");
         try {
             NbtIo.writeCompressed(data, temporary);

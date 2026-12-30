@@ -1,5 +1,6 @@
 package org.leavesmc.leaves.command.bot.subcommands;
 
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.command.CommandSender;
@@ -37,8 +38,8 @@ public class SaveCommand extends BotSubcommand {
         }
 
         @Override
-        protected boolean execute(@NotNull CommandContext context) {
-            ServerBot bot = context.getArgument(BotArgument.class);
+        protected boolean execute(@NotNull CommandContext context) throws CommandSyntaxException {
+            ServerBot bot = BotArgumentType.checked(context, false);
             CommandSender sender = context.getSender();
             BotList botList = BotList.INSTANCE;
 

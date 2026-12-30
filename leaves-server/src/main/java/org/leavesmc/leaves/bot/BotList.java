@@ -52,6 +52,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 public class BotList {
 
     public static BotList INSTANCE;
+    public final BotPolicy policy;
+    private final Set<UUID> removing = new HashSet<>();
 
     private static final Logger LOGGER = LogUtils.getLogger();
 
@@ -71,16 +73,23 @@ public class BotList {
         this.manualSaveDataStorage = new BotDataStorage(server.storageSource, "fakeplayerdata", "fakeplayer.dat");
         this.resumeDataStorage = new BotDataStorage(server.storageSource, "resume_fakeplayerdata", "resume_fakeplayer.dat");
         INSTANCE = this;
+        policy = new BotPolicy(this, server.storageSource.getLevelPath(new net.minecraft.world.level.storage.LevelResource("leaves-bots")));
     }
 
     public void saveAllResumeBots(final int interval) {
         MCUtil.ensureMain("Save Bots", () -> {
             final long now = MinecraftServer.currentTick;
             int numSaved = 0;
+            boolean legacyDirty = false;
             int autosaveMaxPerTick = LeavesConfig.modify.fakeplayer.autosaveMaxPerTick();
             for (ServerBot bot : bots) {
                 if (interval == -1 || now - bot.lastSave >= interval) {
-                    this.resumeDataStorage.save(bot, false);
+                    if (policy.managed(bot)) {
+                        if (!policy.checkpoint(bot, BotSnapshots.State.ACTIVE)) continue;
+                    } else {
+                        this.resumeDataStorage.save(bot, false);
+                        legacyDirty = true;
+                    }
                     bot.lastSave = MinecraftServer.currentTick;
                     numSaved++;
                     if (interval != -1 && numSaved >= autosaveMaxPerTick) {
@@ -88,7 +97,7 @@ public class BotList {
                     }
                 }
             }
-            if (numSaved > 0) {
+            if (legacyDirty) {
                 this.resumeDataStorage.saveBotList();
             }
             return null;
@@ -100,7 +109,8 @@ public class BotList {
             return;
         }
         for (ServerBot bot : this.bots) {
-            this.resumeDataStorage.save(bot);
+            if (policy.managed(bot)) policy.checkpoint(bot, BotSnapshots.State.ACTIVE);
+            else this.resumeDataStorage.save(bot);
         }
     }
 
@@ -136,7 +146,7 @@ public class BotList {
 
     public ServerBot loadNewBot(String inputName, BotDataStorage storage) {
         String lowerName = inputName.toLowerCase(Locale.ROOT);
-        if (botsByLowerName.containsKey(lowerName)) {
+        if (botsByLowerName.containsKey(lowerName) || policy.reserved(inputName)) {
             return null;
         }
         try {
@@ -182,11 +192,29 @@ public class BotList {
                 return null;
             }
             ServerBot placed = this.placeNewBot(bot, world, bot.getLocation(), nbt);
-            storage.finishLoad(name, uuid, loadedEntry);
+            if (placed != null) storage.finishLoad(name, uuid, loadedEntry);
             return placed;
         } catch (Exception e) {
             LOGGER.error("Failed to load bot {}", inputName, e);
             return null;
+        }
+    }
+
+    ServerBot restoreSnapshot(BotSnapshots.Entry entry, CompoundTag entity) {
+        BotLoadEvent event = new BotLoadEvent(entry.name(), entry.id());
+        this.server.server.getPluginManager().callEvent(event);
+        if (event.isCancelled()) return null;
+        UUID worldId = new UUID(entity.getLong("WorldUUIDMost").orElseThrow(), entity.getLong("WorldUUIDLeast").orElseThrow());
+        ServerLevel world = ((CraftWorld) Bukkit.getWorld(worldId)).getHandle();
+        ServerBot bot = new ServerBot(server, world, new GameProfile(entry.id(), entry.name()));
+        bot.connection = new ServerBotPacketListenerImpl(server, bot);
+        try (var reporter = new ProblemReporter.ScopedCollector(bot.problemPath(), LOGGER)) {
+            ValueInput input = net.minecraft.world.level.storage.TagValueInput.create(reporter, bot.registryAccess(), entity);
+            bot.load(input);
+            if (!entry.owner().equals(bot.createPlayer) || !entry.name().equals(bot.createState.fullName()) || !entry.id().equals(bot.getUUID())) {
+                throw new IllegalStateException("Mismatched bot snapshot");
+            }
+            return placeNewBot(bot, world, bot.getLocation(), input);
         }
     }
 
@@ -209,6 +237,9 @@ public class BotList {
 
         bot.connection.teleport(bot.getX(), bot.getY(), bot.getZ(), bot.getYRot(), bot.getXRot());
 
+        if (!policy.admit(bot, save != null)) return null;
+        if (policy.managed(bot) && !policy.checkpoint(bot, BotSnapshots.State.ACTIVE)) return null;
+        if (policy.managed(bot) && save == null) policy.created(bot);
         this.bots.add(bot);
         this.botsByLowerName.put(bot.getScoreboardName().toLowerCase(Locale.ROOT), bot);
         this.botsByUUID.put(bot.getUUID(), bot);
@@ -242,6 +273,21 @@ public class BotList {
     }
 
     public boolean removeBot(@NotNull ServerBot bot, @NotNull BotRemoveEvent.RemoveReason reason, @Nullable CommandSender remover, boolean save, boolean resume) {
+        if (policy.enabled() && !Bukkit.isPrimaryThread()) throw new IllegalStateException("Bot removal requires the server thread");
+        if (getBot(bot.getUUID()) != bot || !removing.add(bot.getUUID())) return false;
+        try {
+            if (reason != BotRemoveEvent.RemoveReason.INTERNAL && remover != null && !policy.access(remover, bot, false)) return false;
+            return removeChecked(bot, reason, remover, save, resume);
+        } finally {
+            removing.remove(bot.getUUID());
+        }
+    }
+
+    private boolean removeChecked(ServerBot bot, BotRemoveEvent.RemoveReason reason, CommandSender remover, boolean save, boolean resume) {
+        if (policy.managed(bot) && reason == BotRemoveEvent.RemoveReason.INTERNAL && bot.suspendState == null) {
+            save = true;
+            resume = true;
+        }
         BotRemoveEvent event = new BotRemoveEvent(bot.getBukkitEntity(), reason, remover, PaperAdventure.asAdventure(Component.translatable("multiplayer.player.left", bot.getDisplayName())).style(Style.style(NamedTextColor.YELLOW)), save);
         this.server.server.getPluginManager().callEvent(event);
 
@@ -249,6 +295,9 @@ public class BotList {
             return false;
         }
 
+        boolean persist = event.shouldSave() || (policy.managed(bot) && save);
+        if (policy.managed(bot) && !persist) bot.closeBotViewers();
+        if (!policy.beforeRemove(bot, persist, resume)) return false;
         if (bot.removeTaskId != -1) {
             Bukkit.getScheduler().cancelTask(bot.removeTaskId);
             bot.removeTaskId = -1;
@@ -256,7 +305,10 @@ public class BotList {
 
         bot.disconnect();
 
-        if (event.shouldSave()) {
+        if (policy.managed(bot) && persist) {
+            Set<String> names = botsNameByWorldUuid.get(bot.level().uuid.toString());
+            if (names != null) names.remove(bot.getBukkitEntity().getName());
+        } else if (persist) {
             if (resume) {
                 this.resumeDataStorage.save(bot);
             } else if (this.manualSaveDataStorage.trySave(bot, true)) {
@@ -269,7 +321,7 @@ public class BotList {
             botsNameByWorldUuid.getOrDefault(bot.level().uuid.toString(), new HashSet<>()).remove(bot.getBukkitEntity().getName());
         }
 
-        if (bot.isPassenger() && event.shouldSave()) {
+        if (bot.isPassenger() && persist) {
             Entity entity = bot.getRootVehicle();
             if (entity.hasExactlyOnePlayerPassenger()) {
                 bot.stopRiding();
@@ -320,7 +372,7 @@ public class BotList {
     }
 
     public void removeAllIn(String worldUuid) {
-        for (String fullName : this.botsNameByWorldUuid.getOrDefault(worldUuid, new HashSet<>())) {
+        for (String fullName : new HashSet<>(this.botsNameByWorldUuid.getOrDefault(worldUuid, new HashSet<>()))) {
             ServerBot bot = this.getBotByName(fullName);
             if (bot != null) {
                 this.removeBot(bot, BotRemoveEvent.RemoveReason.INTERNAL, null, LeavesConfig.modify.fakeplayer.canResident, LeavesConfig.modify.fakeplayer.canResident);
@@ -393,7 +445,14 @@ public class BotList {
             .remove(bot.getBukkitEntity().getName());
     }
 
+    boolean retireLegacy(ServerBot bot) {
+        String key = bot.createState.fullName().toLowerCase(Locale.ROOT);
+        if (manualSaveDataStorage.getSavedBotList().contains(key)) return false;
+        return resumeDataStorage.retire(key);
+    }
+
     public void networkTick() {
+        policy.tick();
         this.bots.forEach(ServerBot::networkTick);
     }
 

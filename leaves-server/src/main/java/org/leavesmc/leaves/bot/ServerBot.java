@@ -91,6 +91,20 @@ public class ServerBot extends ServerPlayer {
     public boolean resume = false;
     public BotCreateState createState;
     public UUID createPlayer;
+    long policyCreated = System.currentTimeMillis();
+    int policyPriority;
+    boolean policyPaused;
+    BotSnapshots.State suspendState;
+    final java.util.Set<UUID> trusted = new java.util.HashSet<>();
+
+    void closeBotViewers() {
+        for (ServerPlayer viewer : getServer().getPlayerList().realPlayers) {
+            if (viewer.containerMenu instanceof ChestMenu menu && menu.getContainer() == this.container) {
+                viewer.closeContainer();
+            }
+        }
+    }
+
     public boolean handsBusy = false;
 
     private final int tracingRange;
@@ -351,6 +365,7 @@ public class ServerBot extends ServerPlayer {
     public @NotNull InteractionResult interact(@NotNull Player player, @NotNull InteractionHand hand, @NotNull net.minecraft.world.phys.Vec3 location) {
         if (LeavesConfig.modify.fakeplayer.canOpenInventory) {
             if (player instanceof ServerPlayer player1 && player.getMainHandItem().isEmpty()) {
+                if (policyPaused || suspendState != null || !BotList.INSTANCE.policy.access(player1.getBukkitEntity(), this, false)) return InteractionResult.FAIL;
                 BotInventoryOpenEvent event = new BotInventoryOpenEvent(this.getBukkitEntity(), player1.getBukkitEntity());
                 getServer().server.getPluginManager().callEvent(event);
                 if (!event.isCancelled()) {
@@ -374,6 +389,12 @@ public class ServerBot extends ServerPlayer {
         nbt.putBoolean("isShiftKeyDown", this.isShiftKeyDown());
 
         CompoundTag createNbt = new CompoundTag();
+        if (createPlayer != null) createNbt.store("owner", net.minecraft.core.UUIDUtil.CODEC, createPlayer);
+        createNbt.putLong("created", policyCreated);
+        createNbt.putInt("priority", policyPriority);
+        CompoundTag trust = new CompoundTag();
+        for (UUID id : trusted) trust.putBoolean(id.toString(), true);
+        createNbt.put("trusted", trust);
         createNbt.putString("rawName", this.createState.rawName());
         createNbt.putString("name", this.createState.fullName());
 
@@ -409,6 +430,11 @@ public class ServerBot extends ServerPlayer {
         this.setShiftKeyDown(nbt.getBooleanOr("isShiftKeyDown", false));
 
         CompoundTag createNbt = nbt.read("createStatus", CompoundTag.CODEC).orElseThrow();
+        createPlayer = createNbt.read("owner", net.minecraft.core.UUIDUtil.CODEC).orElse(null);
+        policyCreated = createNbt.getLongOr("created", policyCreated);
+        policyPriority = createNbt.getIntOr("priority", 0);
+        trusted.clear();
+        for (String id : createNbt.getCompoundOrEmpty("trusted").keySet()) trusted.add(UUID.fromString(id));
         BotCreateState.Builder createBuilder = BotCreateState
             .builder(createNbt.getString("rawName")
                 .orElseGet(() -> createNbt.getString("realName")
@@ -670,6 +696,7 @@ public class ServerBot extends ServerPlayer {
     }
 
     private void runAction() {
+        if (policyPaused) return;
         if (LeavesConfig.modify.fakeplayer.canUseAction) {
             this.actions.forEach(action -> action.tryTick(this));
             this.actions.removeIf(AbstractBotAction::isCancelled);
@@ -677,7 +704,7 @@ public class ServerBot extends ServerPlayer {
     }
 
     public boolean addBotAction(AbstractBotAction<?> action, CommandSender sender) {
-        if (!LeavesConfig.modify.fakeplayer.canUseAction) {
+        if (policyPaused || (sender != null && !BotList.INSTANCE.policy.access(sender, this, true)) || !LeavesConfig.modify.fakeplayer.canUseAction) {
             return false;
         }
 

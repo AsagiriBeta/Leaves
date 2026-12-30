@@ -51,12 +51,12 @@ public class ConfigCommand extends BotSubcommand {
             return () -> new ConfigNode<>(config);
         }
 
-        public static @NotNull ServerBot getBot(@NotNull CommandContext context) {
-            return context.getArgument(BotArgument.class);
+        public static @NotNull ServerBot getBot(@NotNull CommandContext context) throws CommandSyntaxException {
+            return BotArgumentType.checked(context, false);
         }
 
         @Override
-        protected boolean execute(CommandContext context) {
+        protected boolean execute(CommandContext context) throws CommandSyntaxException {
             ServerBot bot = BotArgument.getBot(context);
             CommandSender sender = context.getSender();
             Collection<AbstractBotConfig<?>> botConfigs = bot.getAllConfigs();
@@ -97,7 +97,7 @@ public class ConfigCommand extends BotSubcommand {
         }
 
         @Override
-        protected boolean execute(@NotNull CommandContext context) {
+        protected boolean execute(@NotNull CommandContext context) throws CommandSyntaxException {
             ServerBot bot = BotArgument.getBot(context);
             AbstractBotConfig<?> botConfig = bot.getConfig(config);
             context.getSender().sendMessage(join(spaces(),
