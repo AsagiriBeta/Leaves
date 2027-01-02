@@ -1,0 +1,20 @@
+--- a/src/main/java/io/papermc/paper/plugin/entrypoint/strategy/modern/LoadOrderTree.java
++++ b/src/main/java/io/papermc/paper/plugin/entrypoint/strategy/modern/LoadOrderTree.java
+@@ -59,4 +_,17 @@
+         try {
+             reversedTopographicSort = Lists.reverse(TopographicGraphSorter.sortGraph(this.graph));
+         } catch (TopographicGraphSorter.GraphCycleException exception) {
++            // Leaves start - prefer a single redundant Bukkit ordering hint over removing dependencies
++            if (Boolean.getBoolean("leaves.resolveBukkitLoadHints")) {
++                var hint = org.leavesmc.leaves.plugin.BukkitLoadHints.resolve(this.graph, name -> {
++                    PluginProvider<?> provider = this.providerMap.get(name);
++                    return provider instanceof SpigotPluginProvider && name.equals(provider.getMeta().getName())
++                        ? provider.getMeta() : null;
++                });
++                if (hint != null) {
++                    LOGGER.warn("Resolved Bukkit plugin cycle by ignoring loadbefore: {} -> {} for this startup", hint.target(), hint.source());
++                    return Lists.reverse(TopographicGraphSorter.sortGraph(this.graph));
++                }
++            }
++            // Leaves end
+             List<List<String>> cycles = new JohnsonSimpleCycles<>(this.graph).findAndRemoveSimpleCycles();
