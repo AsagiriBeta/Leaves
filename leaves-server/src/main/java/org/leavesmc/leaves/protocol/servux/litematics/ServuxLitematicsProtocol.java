@@ -6,8 +6,6 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.NbtAccounter;
-import net.minecraft.nbt.Tag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.Identifier;
@@ -30,6 +28,7 @@ import org.leavesmc.leaves.protocol.core.LeavesProtocol;
 import org.leavesmc.leaves.protocol.core.ProtocolHandler;
 import org.leavesmc.leaves.protocol.core.ProtocolUtils;
 import org.leavesmc.leaves.protocol.servux.PacketSplitter;
+import org.leavesmc.leaves.protocol.servux.ServuxData;
 import org.leavesmc.leaves.protocol.servux.ServuxProtocol;
 import org.leavesmc.leaves.protocol.servux.litematics.placement.SchematicPlacement;
 import org.leavesmc.leaves.protocol.servux.litematics.utils.NbtUtils;
@@ -72,8 +71,7 @@ public class ServuxLitematicsProtocol implements LeavesProtocol {
     public static void encodeServerData(ServerPlayer player, @NotNull ServuxLitematicaPayload packet) {
         if (packet.packetType.equals(ServuxLitematicaPayloadType.PACKET_S2C_NBT_RESPONSE_START)) {
             FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
-            buffer.writeVarInt(packet.getTransactionId());
-            buffer.writeNbt(packet.getCompound());
+            ServuxData.write(buffer, packet.getCompound());
             PacketSplitter.send(ServuxLitematicsProtocol::sendWithSplitter, buffer, player);
         } else {
             ProtocolUtils.sendPayloadPacket(player, packet);
@@ -129,13 +127,14 @@ public class ServuxLitematicsProtocol implements LeavesProtocol {
                     return;
                 }
                 playerSession.remove(uuid);
-                fullPacket.readVarInt();
-                Tag tag = FriendlyByteBuf.readNbt(fullPacket, new NbtAccounter(LeavesConfig.protocol.servux.litematics.maxNbtSize, 512));
-                if (!(tag instanceof CompoundTag)) {
-                    ServuxProtocol.LOGGER.error("cannot read nbt tag from packet");
-                    return;
+                try {
+                    CompoundTag tag = ServuxData.read(fullPacket, LeavesConfig.protocol.servux.litematics.maxNbtSize);
+                    if (!tag.isEmpty()) {
+                        handleClientPasteRequest(player, tag);
+                    }
+                } finally {
+                    fullPacket.release();
                 }
-                handleClientPasteRequest(player, (CompoundTag) tag);
             }
         }
     }
@@ -323,19 +322,20 @@ public class ServuxLitematicsProtocol implements LeavesProtocol {
                     case PACKET_C2S_ENTITY_REQUEST -> buf.writeVarInt(payload.entityId);
                     case PACKET_S2C_BLOCK_NBT_RESPONSE_SIMPLE -> {
                         buf.writeBlockPos(payload.pos);
-                        buf.writeNbt(payload.nbt);
+                        ServuxData.write(buf, payload.nbt);
                     }
                     case PACKET_S2C_ENTITY_NBT_RESPONSE_SIMPLE -> {
                         buf.writeVarInt(payload.entityId);
-                        buf.writeNbt(payload.nbt);
+                        ServuxData.write(buf, payload.nbt);
                     }
                     case PACKET_C2S_BULK_ENTITY_NBT_REQUEST -> {
                         buf.writeChunkPos(payload.chunkPos);
-                        buf.writeNbt(payload.nbt);
+                        ServuxData.write(buf, payload.nbt);
                     }
-                    case PACKET_S2C_NBT_RESPONSE_DATA, PACKET_C2S_NBT_RESPONSE_DATA -> buf.writeBytes(payload.buffer.readBytes(payload.buffer.readableBytes()));
-                    case PACKET_C2S_METADATA_REQUEST, PACKET_S2C_METADATA, PACKET_S2C_TASK_RESPONSE, PACKET_S2C_TASK_STATUS_SYNC -> buf.writeNbt(payload.nbt);
-                    case PACKET_C2S_UNREGISTER_REPLY, PACKET_C2S_TASK_REQUEST, PACKET_C2S_TASK_CANCEL -> buf.writeNbt(payload.nbt);
+                    case PACKET_S2C_NBT_RESPONSE_DATA, PACKET_C2S_NBT_RESPONSE_DATA -> buf.writeBytes(payload.buffer, payload.buffer.readerIndex(), payload.buffer.readableBytes());
+                    case PACKET_C2S_METADATA_REQUEST, PACKET_S2C_METADATA -> buf.writeNbt(payload.nbt);
+                    case PACKET_S2C_TASK_RESPONSE, PACKET_S2C_TASK_STATUS_SYNC -> ServuxData.write(buf, payload.nbt);
+                    case PACKET_C2S_UNREGISTER_REPLY, PACKET_C2S_TASK_REQUEST, PACKET_C2S_TASK_CANCEL -> ServuxData.write(buf, payload.nbt);
                     default -> ServuxProtocol.LOGGER.error("ServuxLitematicaPacket#toPacket: Unknown packet type!");
                 }
             },
@@ -351,15 +351,15 @@ public class ServuxLitematicsProtocol implements LeavesProtocol {
                     case PACKET_C2S_ENTITY_REQUEST -> payload.entityId = buf.readVarInt();
                     case PACKET_S2C_BLOCK_NBT_RESPONSE_SIMPLE -> {
                         payload.pos = buf.readBlockPos().immutable();
-                        payload.nbt = ServuxProtocol.readNbtOrEmpty(buf);
+                        payload.nbt = ServuxData.read(buf, 2097152);
                     }
                     case PACKET_S2C_ENTITY_NBT_RESPONSE_SIMPLE -> {
                         payload.entityId = buf.readVarInt();
-                        payload.nbt = ServuxProtocol.readNbtOrEmpty(buf);
+                        payload.nbt = ServuxData.read(buf, 2097152);
                     }
                     case PACKET_C2S_BULK_ENTITY_NBT_REQUEST -> {
                         payload.chunkPos = buf.readChunkPos();
-                        ServuxProtocol.skipRemaining(buf);
+                        payload.nbt = ServuxData.read(buf, 65536);
                     }
                     case PACKET_C2S_NBT_RESPONSE_DATA, PACKET_S2C_NBT_RESPONSE_DATA -> payload.buffer = new FriendlyByteBuf(buf.readBytes(buf.readableBytes()));
                     case PACKET_C2S_METADATA_REQUEST, PACKET_S2C_METADATA -> payload.nbt = ServuxProtocol.readNbtOrEmpty(buf);

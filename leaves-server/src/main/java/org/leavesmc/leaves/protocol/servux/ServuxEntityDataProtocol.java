@@ -1,8 +1,12 @@
 package org.leavesmc.leaves.protocol.servux;
 
 import io.netty.buffer.Unpooled;
+import io.netty.handler.codec.CodecException;
+import io.netty.handler.codec.EncoderException;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ReportedNbtException;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.Identifier;
@@ -24,6 +28,7 @@ import org.leavesmc.leaves.util.TagUtil;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 // Powered by Servux(https://github.com/sakura-ryoko/servux)
 
@@ -131,6 +136,7 @@ public class ServuxEntityDataProtocol implements LeavesProtocol {
     }
 
     public enum EntityDataPayloadType {
+        IGNORED(-1),
         PACKET_S2C_METADATA(1),
         PACKET_C2S_METADATA_REQUEST(2),
         PACKET_C2S_BLOCK_ENTITY_REQUEST(3),
@@ -166,62 +172,109 @@ public class ServuxEntityDataProtocol implements LeavesProtocol {
         @ID
         public static final Identifier CHANNEL = ServuxProtocol.id("entity_data");
 
+        private static final AtomicBoolean REPORTED_INVALID = new AtomicBoolean();
+
         @Codec
         public static final StreamCodec<FriendlyByteBuf, EntityDataPayload> CODEC = StreamCodec.of(
             (buf, payload) -> {
+                if (payload.packetType == EntityDataPayloadType.IGNORED) {
+                    throw new EncoderException("Cannot send an ignored request");
+                }
                 buf.writeVarInt(payload.packetType.type);
                 switch (payload.packetType) {
                     case PACKET_C2S_BLOCK_ENTITY_REQUEST -> buf.writeBlockPos(payload.pos);
                     case PACKET_C2S_ENTITY_REQUEST -> buf.writeVarInt(payload.entityId);
                     case PACKET_S2C_BLOCK_NBT_RESPONSE_SIMPLE -> {
                         buf.writeBlockPos(payload.pos);
-                        buf.writeNbt(payload.nbt);
+                        ServuxData.write(buf, payload.nbt);
                     }
                     case PACKET_S2C_ENTITY_NBT_RESPONSE_SIMPLE -> {
                         buf.writeVarInt(payload.entityId);
-                        buf.writeNbt(payload.nbt);
+                        ServuxData.write(buf, payload.nbt);
                     }
                     case PACKET_S2C_NBT_RESPONSE_DATA, PACKET_C2S_NBT_RESPONSE_DATA -> buf.writeBytes(payload.buffer.copy());
-                    case PACKET_C2S_METADATA_REQUEST, PACKET_S2C_METADATA, PACKET_C2S_UNREGISTER_REPLY -> buf.writeNbt(payload.nbt);
+                    case PACKET_C2S_METADATA_REQUEST, PACKET_S2C_METADATA -> buf.writeNbt(payload.nbt);
+                    case PACKET_C2S_UNREGISTER_REPLY -> ServuxData.write(buf, payload.nbt);
                 }
             },
-            buf -> {
-                EntityDataPayloadType type = EntityDataPayloadType.fromId(buf.readVarInt());
-                if (type == null) {
-                    ServuxProtocol.skipRemaining(buf);
-                    throw new IllegalStateException("invalid packet type received");
-                }
-                EntityDataPayload payload = new EntityDataPayload(type);
-                switch (type) {
-                    case PACKET_C2S_BLOCK_ENTITY_REQUEST -> payload.pos = buf.readBlockPos().immutable();
-                    case PACKET_C2S_ENTITY_REQUEST -> payload.entityId = buf.readVarInt();
-                    case PACKET_S2C_BLOCK_NBT_RESPONSE_SIMPLE -> {
-                        payload.pos = buf.readBlockPos().immutable();
-                        payload.nbt.merge(ServuxProtocol.readNbtOrEmpty(buf));
-                    }
-                    case PACKET_S2C_ENTITY_NBT_RESPONSE_SIMPLE -> {
-                        payload.entityId = buf.readVarInt();
-                        payload.nbt.merge(ServuxProtocol.readNbtOrEmpty(buf));
-                    }
-                    case PACKET_S2C_NBT_RESPONSE_DATA, PACKET_C2S_NBT_RESPONSE_DATA -> {
-                        payload.buffer = new FriendlyByteBuf(buf.readBytes(buf.readableBytes()));
-                        payload.nbt = new CompoundTag();
-                    }
-                    case PACKET_C2S_METADATA_REQUEST, PACKET_S2C_METADATA -> payload.nbt.merge(ServuxProtocol.readNbtOrEmpty(buf));
-                    case PACKET_C2S_UNREGISTER_REPLY -> ServuxProtocol.skipRemaining(buf);
-                }
-                return payload;
-            }
+            EntityDataPayload::decodeRequest
         );
 
-        private final EntityDataPayloadType packetType;
+        private static EntityDataPayload decodeRequest(FriendlyByteBuf input) {
+            // The custom payload buffer contains just this channel's frame.
+            // Never dispatch a partial request or expose its tail to the next decoder.
+            FriendlyByteBuf frame = new FriendlyByteBuf(input.readSlice(input.readableBytes()));
+            try {
+                return readRequest(frame);
+            } catch (IndexOutOfBoundsException | CodecException | ReportedNbtException malformed) {
+                return rejected(-1, frame.readableBytes());
+            }
+        }
+
+        private static EntityDataPayload readRequest(FriendlyByteBuf frame) {
+            int id = frame.readVarInt();
+            EntityDataPayloadType type = EntityDataPayloadType.fromId(id);
+            if (type == null) {
+                return rejected(id, frame.readableBytes());
+            }
+            EntityDataPayload payload = new EntityDataPayload(type);
+            switch (type) {
+                case PACKET_C2S_BLOCK_ENTITY_REQUEST -> payload.pos = frame.readBlockPos();
+                case PACKET_C2S_ENTITY_REQUEST -> payload.entityId = frame.readVarInt();
+                case PACKET_C2S_METADATA_REQUEST -> {
+                    if (frame.isReadable()) {
+                        CompoundTag metadata = frame.readNbt();
+                        if (metadata != null) {
+                            payload.nbt = metadata;
+                        }
+                    }
+                }
+                case PACKET_C2S_UNREGISTER_REPLY -> {
+                    // The server only clears the session. Validate the upstream
+                    // length prefix without inflating unused client-supplied data.
+                    if (frame.isReadable() && (frame.readableBytes() < Integer.BYTES
+                        || frame.readInt() != frame.readableBytes())) {
+                        return rejected(id, frame.readableBytes());
+                    }
+                    return payload;
+                }
+                case PACKET_C2S_NBT_RESPONSE_DATA -> {
+                    payload.buffer = new FriendlyByteBuf(frame.readBytes(frame.readableBytes()));
+                    return payload;
+                }
+                default -> {
+                    // Server-to-client messages and unsupported transfer starts.
+                    return rejected(id, frame.readableBytes());
+                }
+            }
+            // Accept an explicitly encoded empty network compound after a query.
+            // It conveys no options. Other extensions require their own schema.
+            if (frame.isReadable() && (type == EntityDataPayloadType.PACKET_C2S_BLOCK_ENTITY_REQUEST
+                || type == EntityDataPayloadType.PACKET_C2S_ENTITY_REQUEST)) {
+                int remaining = frame.readableBytes();
+                if (frame.readUnsignedByte() != Tag.TAG_COMPOUND || !frame.isReadable()
+                    || frame.readUnsignedByte() != Tag.TAG_END) {
+                    return rejected(id, remaining);
+                }
+            }
+            return frame.isReadable() ? rejected(id, frame.readableBytes()) : payload;
+        }
+
+        private static EntityDataPayload rejected(int id, int remaining) {
+            if (REPORTED_INVALID.compareAndSet(false, true)) {
+                ServuxProtocol.LOGGER.warn("Unsupported Servux entity_data request: id={}, remaining={}", id, remaining);
+            }
+            return new EntityDataPayload(EntityDataPayloadType.IGNORED);
+        }
+
+        final EntityDataPayloadType packetType;
         private final int transactionId;
         private int entityId;
         private BlockPos pos;
         private CompoundTag nbt;
         private FriendlyByteBuf buffer;
 
-        private EntityDataPayload(EntityDataPayloadType type) {
+        EntityDataPayload(EntityDataPayloadType type) {
             this.packetType = type;
             this.transactionId = -1;
             this.entityId = -1;

@@ -268,7 +268,7 @@ public class ServuxHudDataProtocol implements LeavesProtocol {
     public static void sendPacket(ServerPlayer player, HudDataPayload payload) {
         if (payload.packetType == HudDataPayloadType.PACKET_S2C_NBT_RESPONSE_START) {
             FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
-            buffer.writeNbt(payload.nbt);
+            ServuxData.write(buffer, payload.nbt);
             PacketSplitter.send(ServuxHudDataProtocol::sendWithSplitter, buffer, player);
         } else {
             ProtocolUtils.sendPayloadPacket(player, payload);
@@ -320,9 +320,10 @@ public class ServuxHudDataProtocol implements LeavesProtocol {
                 buf.writeVarInt(payload.packetType().type);
                 switch (payload.packetType()) {
                     case PACKET_S2C_NBT_RESPONSE_DATA -> buf.writeBytes(payload.buffer().copy());
-                    case PACKET_C2S_METADATA_REQUEST, PACKET_S2C_METADATA, PACKET_C2S_SPAWN_DATA_REQUEST,
+                    case PACKET_C2S_METADATA_REQUEST, PACKET_S2C_METADATA -> buf.writeNbt(payload.nbt());
+                    case PACKET_C2S_SPAWN_DATA_REQUEST,
                          PACKET_S2C_SPAWN_DATA, PACKET_S2C_WEATHER_TICK, PACKET_C2S_RECIPE_MANAGER_REQUEST,
-                         PACKET_C2S_DATA_LOGGER_REQUEST, PACKET_S2C_DATA_LOGGER_TICK, PACKET_C2S_UNREGISTER_REPLY -> buf.writeNbt(payload.nbt());
+                         PACKET_C2S_DATA_LOGGER_REQUEST, PACKET_S2C_DATA_LOGGER_TICK, PACKET_C2S_UNREGISTER_REPLY -> ServuxData.write(buf, payload.nbt());
                 }
             },
             buf -> {
@@ -335,10 +336,13 @@ public class ServuxHudDataProtocol implements LeavesProtocol {
                     case PACKET_S2C_NBT_RESPONSE_DATA -> {
                         return new HudDataPayload(type, new FriendlyByteBuf(buf.readBytes(buf.readableBytes())));
                     }
-                    case PACKET_C2S_METADATA_REQUEST, PACKET_S2C_METADATA, PACKET_S2C_SPAWN_DATA, PACKET_S2C_WEATHER_TICK, PACKET_S2C_DATA_LOGGER_TICK -> {
+                    case PACKET_C2S_METADATA_REQUEST, PACKET_S2C_METADATA -> {
                         return new HudDataPayload(type, ServuxProtocol.readNbtOrEmpty(buf));
                     }
-                    case PACKET_C2S_SPAWN_DATA_REQUEST, PACKET_C2S_RECIPE_MANAGER_REQUEST, PACKET_C2S_DATA_LOGGER_REQUEST, PACKET_C2S_UNREGISTER_REPLY -> {
+                    case PACKET_C2S_DATA_LOGGER_REQUEST, PACKET_S2C_SPAWN_DATA, PACKET_S2C_WEATHER_TICK, PACKET_S2C_DATA_LOGGER_TICK -> {
+                        return new HudDataPayload(type, ServuxData.read(buf, 2097152));
+                    }
+                    case PACKET_C2S_SPAWN_DATA_REQUEST, PACKET_C2S_RECIPE_MANAGER_REQUEST, PACKET_C2S_UNREGISTER_REPLY -> {
                         ServuxProtocol.skipRemaining(buf);
                         return new HudDataPayload(type, new CompoundTag());
                     }

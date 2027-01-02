@@ -305,7 +305,7 @@ public class ServuxStructuresProtocol implements LeavesProtocol {
     public static void sendPacket(ServerPlayer player, StructuresPayload payload) {
         if (payload.packetType() == StructuresPayloadType.PACKET_S2C_STRUCTURE_DATA_START) {
             FriendlyByteBuf buffer = new FriendlyByteBuf(Unpooled.buffer());
-            buffer.writeNbt(payload.nbt());
+            ServuxData.write(buffer, payload.nbt());
             PacketSplitter.send(ServuxStructuresProtocol::sendWithSplitter, buffer, player);
         } else {
             ProtocolUtils.sendPayloadPacket(player, payload);

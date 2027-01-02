@@ -11,8 +11,8 @@ public record SyncmaticaPayload(Identifier packetType, FriendlyByteBuf data) imp
     private static final Identifier NETWORK_ID = Identifier.tryBuild(SyncmaticaProtocol.PROTOCOL_ID, "main");
 
     @Codec
-    private static final StreamCodec<FriendlyByteBuf, SyncmaticaPayload> CODEC = StreamCodec.of(
-        (buf, payload) -> buf.writeIdentifier(payload.packetType()).writeBytes(payload.data()),
+    static final StreamCodec<FriendlyByteBuf, SyncmaticaPayload> CODEC = StreamCodec.of(
+        (buf, payload) -> buf.writeIdentifier(payload.packetType()).writeBytes(payload.data(), payload.data().readerIndex(), payload.data().readableBytes()),
         buf -> new SyncmaticaPayload(buf.readIdentifier(), new FriendlyByteBuf(buf.readBytes(buf.readableBytes())))
     );
 }
